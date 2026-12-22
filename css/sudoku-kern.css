@@ -1,0 +1,333 @@
+/* ==========================================================================
+   sudoku-kern.css – Kampfanzeige des vereinfachten Sudoku-Abenteuers
+   (js/sudoku-kern-ui.js). Das Raster kommt aus sudoku-rpg.css (.ist-abenteuer)
+   und auf dem Smartphone aus sudoku-mobil.css; hier steht nur, was der Kern
+   anders braucht (.ist-kern). Wird nach sudoku-mobil.css geladen.
+   Farben: nur Variablen aus style.css.
+   ========================================================================== */
+
+.sudoku.ist-kern .sudoku-wuerfel,
+.sudoku.ist-kern .sudoku-handy-wuerfel,
+.sudoku.ist-kern .kopf-eintrag--warnung,
+.sudoku:not(.ist-kern) .kern,
+.sudoku:not(.ist-kern) .kern-kopf-level,
+.sudoku:not(.ist-kern) .kopf-stand .kern-gold {
+  display: none !important;
+}
+
+/* Computer: kein Platz für den Würfel nötig – das Zahlenfeld rückt nach oben */
+@media (min-width: 1000px) {
+  .sudoku.ist-kern {
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      ".      steuerung  ."
+      "kampf  brett      zahlen";
+  }
+}
+
+.kern {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--farbe-flaeche);
+  border: var(--linie);
+  border-radius: var(--radius-m);
+}
+
+.kern-buehne {
+  position: relative;
+  height: 220px;
+  overflow: hidden;
+}
+
+.kern-hintergrund {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+  opacity: 0.75;
+}
+
+.kern-boss {
+  position: absolute;
+  bottom: 6%;
+  left: 50%;
+  height: 78%;
+  max-width: 94%;
+  object-fit: contain;                     /* breite Bosse werden kleiner statt abgeschnitten */
+  object-position: bottom;
+  image-rendering: pixelated;
+  translate: -50% 0;                       /* eigene Eigenschaft: transform gehört der Animation */
+}
+
+.kern-boss.wird-getroffen {
+  animation: kern-treffer 200ms ease-out;
+}
+
+@keyframes kern-treffer {
+  30% { transform: translateX(6px); filter: brightness(1.9); }
+  65% { transform: translateX(-4px); }
+}
+
+.kern.ist-besiegt .kern-boss {
+  transform: rotate(80deg);
+  transform-origin: 50% 90%;
+  opacity: 0.35;
+  transition: transform 400ms ease-in, opacity 400ms ease-in;
+}
+
+.kern-zahlen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.kern-schaden {
+  position: absolute;
+  top: 34%;
+  translate: -50% 0;
+  font-family: var(--schrift-mono);
+  font-size: 1.4rem;
+  color: var(--farbe-text);
+  text-shadow: 0 0 3px var(--farbe-hintergrund), 0 1px 2px var(--farbe-hintergrund);
+  animation: kern-steigt 700ms ease-out forwards;
+}
+
+.kern-schaden.ist-stark {
+  font-size: 2.1rem;
+  color: var(--farbe-akzent-hover);
+}
+
+@keyframes kern-steigt {
+  from { transform: translateY(8px); opacity: 1; }
+  60% { opacity: 1; }
+  to { transform: translateY(-46px); opacity: 0; }
+}
+
+.kern-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--abstand-s);
+  min-width: 0;
+  padding: var(--abstand-m);
+}
+
+.kern-info p {
+  margin: 0;
+}
+
+.kern-level,
+.kern-kopf-level {
+  font-family: var(--schrift-mono);
+  font-size: var(--mono-groesse);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.kern-level {
+  color: var(--farbe-text-leise);
+}
+
+.kern-name {
+  font-family: var(--schrift-serif);
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.kern-hp {
+  position: relative;
+  height: 24px;
+  overflow: hidden;
+  background: var(--farbe-hintergrund);
+  border: 1px solid var(--farbe-rand-stark);
+  border-radius: var(--radius-s);
+}
+
+.kern-hp-balken {
+  position: absolute;
+  inset: 0;
+  background: var(--farbe-akzent);
+  transform-origin: left;
+  transition: transform 180ms ease-out;
+}
+
+.kern-hp-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--schrift-mono);
+  font-size: 0.82rem;
+  text-shadow: 0 0 3px var(--farbe-hintergrund), 0 0 3px var(--farbe-hintergrund), 0 0 5px var(--farbe-hintergrund);
+}
+
+.kern-stand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--abstand-m);
+}
+
+.kern-herzen {
+  display: inline-flex;
+  gap: 5px;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.kern-herz {
+  color: var(--farbe-akzent);
+}
+
+.kern-herz.ist-leer {
+  color: var(--farbe-rand-stark);
+}
+
+.kern-herzen.hat-verloren {
+  animation: kern-wackelt 260ms ease-in-out;
+}
+
+@keyframes kern-wackelt {
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+.kern-gold {
+  font-family: var(--schrift-mono);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+/* --- Ergebniskarte über dem Gitter --- */
+.kern-ergebnis {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: var(--abstand-m);
+  background: var(--farbe-schleier);
+  border-radius: var(--sudoku-radius);
+}
+
+.kern-karte {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--abstand-s);
+  width: min(100%, 340px);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--abstand-l);
+  text-align: center;
+  background: var(--farbe-flaeche);
+  border: 1px solid var(--farbe-rand-stark);
+  border-radius: var(--radius-m);
+}
+
+.kern-karte.ist-sieg {
+  border-color: var(--farbe-akzent);
+}
+
+.kern-karte p {
+  margin: 0;
+}
+
+.kern-karte-titel {
+  margin: 0;
+  font-family: var(--schrift-serif);
+  font-size: 2rem;
+  font-weight: var(--titel-gewicht);
+  line-height: 1.1;
+}
+
+.kern-karte-gold {
+  font-family: var(--schrift-mono);
+}
+
+.kern-karte .knopf {
+  width: 100%;
+  min-height: 44px;
+  margin-top: var(--abstand-s);
+}
+
+/* --- Schmale Fenster und Smartphone: flacher Streifen über dem Gitter --- */
+@media (max-width: 999px) {
+  .kern {
+    flex-direction: row;
+    height: 100%;
+    min-height: 88px;
+  }
+
+  .kern-buehne {
+    flex: 0 0 34%;
+    height: auto;
+  }
+
+  .kern-info {
+    flex: 1;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+
+  .kern-name {
+    overflow: hidden;
+    font-size: 1.08rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kern-hp {
+    height: 20px;
+  }
+
+  .kern-herzen {
+    font-size: 1.25rem;
+  }
+
+  .kern-schaden {
+    font-size: 1.15rem;
+  }
+
+  .kern-schaden.ist-stark {
+    font-size: 1.6rem;
+  }
+}
+
+/* Wo die Kopfzeile zu sehen ist (gleiche Bedingung wie in sudoku-mobil.css),
+   stehen Level und Gold dort – im Streifen würden sie doppelt erscheinen */
+@media (max-width: 767px), (orientation: landscape) and (max-height: 500px) and (hover: none) {
+  .kern-level,
+  .kern-stand .kern-gold {
+    display: none;
+  }
+
+  .kern-karte {
+    padding: var(--abstand-m);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kern-boss.wird-getroffen,
+  .kern-herzen.hat-verloren {
+    animation: none;
+  }
+
+  .kern-hp-balken,
+  .kern.ist-besiegt .kern-boss {
+    transition: none;
+  }
+
+  /* Die Schadenszahl bleibt lesbar, steigt aber nicht auf */
+  .kern-schaden {
+    animation: kern-steht 700ms linear forwards;
+  }
+
+  @keyframes kern-steht {
+    from, 80% { opacity: 1; }
+    to { opacity: 0; }
+  }
+}

@@ -647,6 +647,11 @@ const SudokuRPG = (function () {
 
   const K = SUDOKU_RPG_KONFIG;
 
+  // Feature-Flags (js/sudoku-schalter.js): Abgeschaltete Teile wirken im Spiel
+  // nicht mehr. Der Spielstand selbst bleibt unangetastet.
+  const AN = typeof SUDOKU_SCHALTER !== "undefined" ? SUDOKU_SCHALTER : require("./sudoku-schalter.js").SUDOKU_SCHALTER;
+  const FESTER_WURF = 10;      // so viel zählt jeder Wurf ohne Würfel
+
   // Die Welten (js/worlds/welt1.js …): im Browser schon geladen, in Node.js hier nachgeladen
   const WELTEN = typeof window !== "undefined" && window.SUDOKU_WELTEN
     ? window.SUDOKU_WELTEN
@@ -2181,6 +2186,7 @@ const SudokuRPG = (function () {
     // Ein älterer Stand wird dabei ergänzt (HP statt Leben, Münzen, Power-ups, Plätze …)
     const geladen = pruefeDaten(speicher.laden(), zufall);
     let zustand = geladen.ok ? geladen.daten : neuerZustand();
+    if (!AN.bossFaehigkeiten) zustand.faehigkeit.wirkungen = [];
     if (!zustand.elite && istElite(zustand.bossNummer)) eliteAuslosen();   // nur wenn Level 1 ein Elite-Level wäre
     freieWahlStarten();      // z. B. Ersatz für "Starkes Gift" (falls gerade keine andere Wahl offen ist)
     // Offene Buchschläge (Neuladen, nachdem der nächste Boss schon erschienen ist)
@@ -2307,6 +2313,7 @@ const SudokuRPG = (function () {
      */
     function istMoeglich(id) {
       if (id === K.muenzbeutel.id) return true;
+      if (!(istBuch(id) ? AN.buecher : AN.alteVerbesserungen)) return false;
       if (istBuch(id)) {
         const stufe = zustand.buecher[id] || 0;
         if (stufe > 0) return stufe < K.buchGrundwirkung.maxStufe;
@@ -2411,8 +2418,10 @@ const SudokuRPG = (function () {
         powerups: [],
         regenbogen: null,
       };
-      zustand.raetsel.powerups = lostPowerups(zustand.raetsel, zufall, werte().powerupAnzahl);
-      zustand.raetsel.regenbogen = loseRegenbogen(zustand.raetsel, zufall);
+      if (AN.powerupFelder) {
+        zustand.raetsel.powerups = lostPowerups(zustand.raetsel, zufall, werte().powerupAnzahl);
+        zustand.raetsel.regenbogen = loseRegenbogen(zustand.raetsel, zufall);
+      }
       // Wirkungen enden mit dem Sudoku, der Fähigkeitszähler läuft weiter
       zustand.faehigkeit.wirkungen = [];
       // Buch-Bonus und Buchschläge gelten je Sudoku
@@ -2463,7 +2472,7 @@ const SudokuRPG = (function () {
     /** Braucht das Abenteuer noch den Buch-Spin (noch kein Buch)? */
     function brauchtBuchSpin() {
       if (zustand.ende) return false;          // erst nach "Neuer Durchlauf"
-      return K.buecher.length > 0 && Object.keys(zustand.buecher).length === 0;
+      return AN.buecher && K.buecher.length > 0 && Object.keys(zustand.buecher).length === 0;
     }
 
     /**
@@ -2486,7 +2495,7 @@ const SudokuRPG = (function () {
      * @returns {{ buch, stufe, bonus, zusatz, schlaege: {id, schaden, felder}[] }}
      */
     function buchWirkungenFuer(r, ziffer) {
-      const b = K.buecher.find(function (x) { return x.ziffer === ziffer && zustand.buecher[x.id] > 0; });
+      const b = AN.buecher && K.buecher.find(function (x) { return x.ziffer === ziffer && zustand.buecher[x.id] > 0; });
       if (!b) return { buch: null, stufe: 0, bonus: 0, zusatz: {}, schlaege: [] };
       const stufe = zustand.buecher[b.id];
       let komplett = true;
@@ -2580,11 +2589,11 @@ const SudokuRPG = (function () {
       const r = zustand.raetsel;
       // Entscheidender Zug (Zähler auf 1): Hinweis "Jetzt parieren!" und die
       // Felder, deren richtige Zahl eine Einheit vervollständigen würde
-      const parade = Boolean(faehigkeitVonBoss(zustand.bossNummer)) && fs.zaehler === K.faehigkeit.paradeHinweisBei &&
+      const parade = AN.bossFaehigkeiten && Boolean(faehigkeitVonBoss(zustand.bossNummer)) && fs.zaehler === K.faehigkeit.paradeHinweisBei &&
         Boolean(r) && !r.geloest;
       const felder = parade ? paradeFelder(r, fs.wirkungen) : [];
       return {
-        faehigkeit: faehigkeitFuerAnzeige(faehigkeitVonBoss(zustand.bossNummer), zustand.bossNummer),
+        faehigkeit: AN.bossFaehigkeiten ? faehigkeitFuerAnzeige(faehigkeitVonBoss(zustand.bossNummer), zustand.bossNummer) : null,
         zaehler: fs.zaehler,
         warnung: fs.zaehler <= K.faehigkeit.warnungAb,
         paradeHinweis: parade,                 // "Jetzt parieren!" (bzw. "Keine Parade möglich")
@@ -2624,7 +2633,7 @@ const SudokuRPG = (function () {
       // Keine Blockade: Sind alle leeren Felder nur noch gesperrt, endet die Sperre sofort
       const beendet = blockadeLoesen(zustand.raetsel, fs).map(wirkungFuerAnzeige);
       const f = faehigkeitVonBoss(zustand.bossNummer);
-      if (!f) return { einsatz: null, beendet: beendet };
+      if (!f || !AN.bossFaehigkeiten) return { einsatz: null, beendet: beendet };
       fs.zaehler--;
       if (fs.zaehler > 0) return { einsatz: null, beendet: beendet };
       return { einsatz: pariert ? parieren(f, boss) : einsetzen(f, boss), beendet: beendet };
@@ -3014,7 +3023,7 @@ const SudokuRPG = (function () {
       // ---- Richtige Zahl → eintragen (gesperrt)
       r.eingaben[index] = ziffer;
       // (ohne angekündigten Angriff – sollte nie vorkommen – zählt der Zug als Angriff)
-      const angriff = zustand.phase !== "verteidigung" || !zustand.bossAngriff;
+      const angriff = !AN.paradeKonter || zustand.phase !== "verteidigung" || !zustand.bossAngriff;
       const phase = angriff ? "angriff" : "verteidigung";
       // Tick, Tick: Die richtige Zahl im Timerfeld entschärft den Timer
       const timer = laufenderTimer();
@@ -3086,7 +3095,7 @@ const SudokuRPG = (function () {
       if (regenbogen) r.regenbogen = null;
       const anzahlWuerfel = !regenbogen && zusatz.wuerfel ? zusatz.wuerfel.anzahl : 1;
       const wuerfe = [];
-      if (!regenbogen) for (let k = 0; k < anzahlWuerfel; k++) wuerfe.push(1 + Math.floor(zufall() * w.wuerfelSeiten));
+      if (!regenbogen) for (let k = 0; k < anzahlWuerfel; k++) wuerfe.push(AN.wuerfel ? 1 + Math.floor(zufall() * w.wuerfelSeiten) : FESTER_WURF);
       const wuerfelModus = anzahlWuerfel > 1 ? zusatz.wuerfel.modus : null;
       // "hoechster": nur der höhere zählt (ein Würfel für die Rechnung)
       const wurf = regenbogen ? null : wuerfelModus === "hoechster" ? Math.max.apply(null, wuerfe) : wuerfe[0];
@@ -3222,7 +3231,7 @@ const SudokuRPG = (function () {
       const geloest = r.vorgaben.every(function (v, i) { return (v || r.eingaben[i]) === r.loesung[i]; });
       if (geloest) {
         r.geloest = true;
-        zustand.ueberladen = true;
+        if (AN.ueberladung) zustand.ueberladen = true;
       }
 
       // 8b. Glücksfeld: Das Rad dreht sich und bleibt auf einer Ziffer stehen,
@@ -3268,7 +3277,7 @@ const SudokuRPG = (function () {
       //     Nach einem Sieg beginnt der neue Boss ohnehin mit einem Angriffszug.
       let bossAngriffEreignis = null;
       if (kampfGeht) {
-        if (angriff) bossAngriffEreignis = verteidigungBeginnt(bossMitStand(zustand.bossNummer));
+        if (angriff && AN.paradeKonter) bossAngriffEreignis = verteidigungBeginnt(bossMitStand(zustand.bossNummer));
         else angriffBeginnt();
       }
 
@@ -3346,7 +3355,7 @@ const SudokuRPG = (function () {
       buchschlaege.forEach(function (ereignis) { melde("buchschlag", ereignis); });
       // Sudoku gelöst: Welle, die Zahlen fliegen ins Schwert, es ist überladen –
       // noch vor Fähigkeit, Angriff des Bosses und Sieg
-      if (geloest) {
+      if (geloest && AN.ueberladung) {
         melde("ueberladung", { index: index, boss: bossVorher, faktor: K.ueberladung.faktor,
           zahlen: r.loesung.slice(), besiegt: besiegt });
       }

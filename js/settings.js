@@ -15,7 +15,9 @@
      zuErledigen: { … }    ← Aufgaben aus TodoStore (js/todo-store.js)
      pinnwand:    { … } oder null ← Zettel, Verbindungen, Ansicht (js/board-store.js)
      projekte:    { … } oder null ← Projekte/Ideen (js/projects-store.js)
-     sudokuAbenteuer: { … } oder null ← Spielstand aus SudokuRPG (js/sudoku-rpg.js)
+     sudokuAbenteuer: { … } oder null ← früheres Abenteuer aus SudokuRPG (js/sudoku-rpg.js)
+     sudokuKern:  { … } oder null ← vereinfachtes Abenteuer (js/sudoku-kern.js); fehlt es
+                  (ältere Sicherung), werden Level und Gold aus sudokuAbenteuer übernommen
      klettern:    { … } oder null ← Rekord des Kletterspiels (js/climb/speicher.js)
      woerter:     { … } oder null ← Worträtsel: laufendes Wort, Streaks, Statistik (js/words/speicher.js)
      schach:      { … } oder null ← Schach: Einstellungen, laufende Partie, Statistik (js/chess/speicher.js)
@@ -78,6 +80,8 @@ const EinstellungenAnsicht = (function () {
       // Sudoku-Abenteuer: Tempo von Würfel und Schadensaufbau (Werte in js/sudoku-battle-ui.js)
       '<section class="karte einstellungen-block" aria-labelledby="abenteuer-titel">' +
         '<h2 id="abenteuer-titel">Sudoku-Abenteuer</h2>' +
+        // Würfeltempo: nur im früheren Abenteuer (js/sudoku-schalter.js)
+        "<div" + (sudokuKernAktiv() ? " hidden" : "") + ">" +
         '<label class="einstellungen-feld">' +
           "<span>Kampfanimationen</span>" +
           '<select class="einstellungen-wuerfel"></select>' +
@@ -85,10 +89,14 @@ const EinstellungenAnsicht = (function () {
         "<p>Würfelwurf und Schadensaufbau. Normal: Würfel 2 Sekunden, danach höchstens etwa 1,5 Sekunden. " +
           "Schnell: alles deutlich kürzer. Aus: das Ergebnis erscheint sofort.</p>" +
         '<p class="einstellungen-hinweis einstellungen-hinweis--wuerfel" role="status"></p>' +
+        "</div>" +
         // Alles löschen – auch Münzen und Rekorde (doppelte Rückfrage)
         '<h3 class="einstellungen-unter">Fortschritt</h3>' +
-        "<p>Eine Niederlage oder „Durchlauf aufgeben“ beginnt nur den Durchlauf von vorn – Münzen und Rekorde bleiben. " +
-          "Hier löschst du wirklich alles, auch Münzen und Rekorde.</p>" +
+        "<p>" + (sudokuKernAktiv()
+          ? "Nach einer Niederlage wiederholst du nur das Level, dein Gold bleibt. Hier löschst du wirklich alles: " +
+            "Level, Gold und auch den gesicherten Stand des früheren Abenteuers."
+          : "Eine Niederlage oder „Durchlauf aufgeben“ beginnt nur den Durchlauf von vorn – Münzen und Rekorde bleiben. " +
+            "Hier löschst du wirklich alles, auch Münzen und Rekorde.") + "</p>" +
         '<div class="einstellungen-knoepfe">' +
           '<button type="button" class="knopf knopf--gefahr" data-aktion="abenteuer-loeschen">Alle Fortschritte löschen</button>' +
         "</div>" +
@@ -219,6 +227,7 @@ const EinstellungenAnsicht = (function () {
       return;
     }
     SudokuRPG.alleFortschritteLoeschen();
+    SudokuKern.allesLoeschen();
     hinweis.textContent = "Alle Fortschritte gelöscht. Das nächste Abenteuer beginnt ganz von vorn.";
   }
 
@@ -238,6 +247,7 @@ const EinstellungenAnsicht = (function () {
       pinnwand: BoardStore.alsObjekt(),
       projekte: ProjekteStore.alsObjekt(),
       sudokuAbenteuer: SudokuRPG.alsObjekt(),
+      sudokuKern: SudokuKern.alsObjekt(),
       klettern: KletterSpeicher.alsObjekt(),
       woerter: WoerterSpeicher.alsObjekt(),
       schach: SchachSpeicher.alsObjekt(),
@@ -303,6 +313,20 @@ const EinstellungenAnsicht = (function () {
           ", " + geprueft.daten.muenzen + " Münzen, " +
           Object.keys(geprueft.daten.verbesserungen).length + " Verbesserungen\n";
       }
+    }
+
+    // Vereinfachtes Abenteuer: Eine ältere Sicherung kennt es nicht – dann
+    // kommen Level und Gold aus dem früheren Abenteuer derselben Datei
+    let sudokuKern = { vorhanden: false };
+    if (roh.sudokuKern) {
+      const geprueft = SudokuKern.pruefeDaten(roh.sudokuKern);
+      if (!geprueft.ok) return { ok: false, fehler: geprueft.fehler };
+      sudokuKern = { vorhanden: true, daten: geprueft.daten };
+    } else if (abenteuer.vorhanden) {
+      sudokuKern = { vorhanden: true, daten: abenteuer.daten ? SudokuKern.ausAltemStand(abenteuer.daten) : null };
+    }
+    if (sudokuKern.daten && sudokuKernAktiv()) {
+      abenteuerText = "• Sudoku-Abenteuer: Level " + sudokuKern.daten.level + ", " + sudokuKern.daten.gold + " Gold\n";
     }
 
     // Kletterspiel: in älteren Sicherungen fehlt es → bleibt dann unverändert
@@ -397,7 +421,7 @@ const EinstellungenAnsicht = (function () {
     const erstellt = typeof roh.erstellt === "string" ? new Date(roh.erstellt) : null;
     const vom = erstellt && !isNaN(erstellt) ? " vom " + erstellt.toLocaleString("de-DE") : "";
     return {
-      ok: true, termine: termine, abenteuer: abenteuer, aufgaben: aufgaben, klettern: klettern, woerter: woerter, schach: schachDaten, pinnwand: pinnwand, projekte: projekte,
+      ok: true, termine: termine, abenteuer: abenteuer, sudokuKern: sudokuKern, aufgaben: aufgaben, klettern: klettern, woerter: woerter, schach: schachDaten, pinnwand: pinnwand, projekte: projekte,
       frage: "Sicherung" + vom + ":\n" +
         "• " + termine.daten.eintraege.length + " Termine/Vorlesungen\n" +
         aufgabenText +
@@ -437,6 +461,9 @@ const EinstellungenAnsicht = (function () {
       }
       if (pruefung.abenteuer && pruefung.abenteuer.vorhanden) {
         SudokuRPG.ersetzen(pruefung.abenteuer.daten);
+      }
+      if (pruefung.sudokuKern.vorhanden) {
+        SudokuKern.ersetzen(pruefung.sudokuKern.daten);
       }
       if (pruefung.klettern && pruefung.klettern.vorhanden) {
         KletterSpeicher.ersetzen(pruefung.klettern.daten);

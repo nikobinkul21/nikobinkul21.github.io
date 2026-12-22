@@ -4,10 +4,13 @@
    Diese Datei zeichnet das Gitter, reagiert auf Klicks und Tasten und
    speichert das laufende Spiel im localStorage.
 
-   Zwei Modi:
+   Modi:
      "frei"      – das klassische Sudoku mit freier Wahl der Schwierigkeit
-     "abenteuer" – Bosskämpfe: Regeln in sudoku-rpg.js, Kampffenster in
-                   sudoku-battle-ui.js
+     "kern"      – das vereinfachte Abenteuer: Regeln in sudoku-kern.js,
+                   Anzeige in sudoku-kern-ui.js
+     "abenteuer" – das frühere Abenteuer: Regeln in sudoku-rpg.js,
+                   Kampffenster in sudoku-battle-ui.js
+     Welches Abenteuer läuft, entscheidet js/sudoku-schalter.js.
    Adressen: #games/sudoku (Moduswahl), #games/sudoku/frei, #games/sudoku/abenteuer
    ========================================================================== */
 
@@ -55,11 +58,13 @@ function initSudoku(container) {
        geloest:  true, sobald alles richtig ist
      }
      ------------------------------------------------------------------------ */
-  let modus = null;             // null (Moduswahl), "frei" oder "abenteuer"
+  let modus = null;             // null (Moduswahl), "frei", "kern" oder "abenteuer"
   let spiel = null;             // das gerade ANGEZEIGTE Rätsel
   let freiesSpiel = sudokuSpielstandLesen();
   let abenteuer = null;         // ein SudokuRPG-Abenteuer (Regeln + Spielstand)
   let kampf = null;             // das Kampffenster (SudokuKampf)
+  let kern = null;              // vereinfachtes Abenteuer: Regeln und Spielstand (SudokuKern)
+  let kernAnzeige = null;       // … und seine Anzeige (SudokuKernAnzeige)
   let letzteNiederlage = null;  // Zusammenfassung der letzten Niederlage (für den Bildschirm am Ende)
   let ausgewaehlt = 0;          // Nummer des gewählten Felds (0–80)
   const verlauf = { n: 0, seit: 0 };   // Bedienverlauf (siehe feldVerlauf)
@@ -79,7 +84,7 @@ function initSudoku(container) {
   let angezeigteGlueckZiffer = null; // Glücksziffer (Kleeblatt im Zahlenfeld) oder null
 
   // Wird gerade ein Rätsel erzeugt/ausgelost? (je Modus getrennt)
-  const beschaeftigt = { frei: false, abenteuer: false };
+  const beschaeftigt = { frei: false, abenteuer: false, kern: false };
   function wirdErzeugt() {
     return Boolean(modus && beschaeftigt[modus]) || waehltVerbesserung() || regenbogenLaeuft || paktOffen();
   }
@@ -103,9 +108,12 @@ function initSudoku(container) {
     '<div class="sudoku-modi" hidden>' +
       '<a class="karte link-karte sudoku-modus" href="#games/sudoku/abenteuer">' +
         '<h3>⚔ Abenteuer</h3>' +
-        "<p>Besiege Bosse mit richtigen Zahlen. Jede richtige Zahl wirft einen Würfel, " +
-        "nach jedem Boss wählst du eine Verbesserung. Angriff und Verteidigung wechseln sich ab, jeder Boss hat eine " +
-        "Fähigkeit – fallen deine HP auf 0, beginnt der Durchlauf von vorn.</p>" +
+        "<p>" + (sudokuKernAktiv()
+          ? "Besiege Bosse mit richtigen Zahlen. Volle Reihen, Spalten und Blöcke treffen härter. " +
+            "Drei Fehler, und der Kampf ist verloren – dann wiederholst du nur dieses Level."
+          : "Besiege Bosse mit richtigen Zahlen. Jede richtige Zahl wirft einen Würfel, " +
+            "nach jedem Boss wählst du eine Verbesserung. Angriff und Verteidigung wechseln sich ab, jeder Boss hat eine " +
+            "Fähigkeit – fallen deine HP auf 0, beginnt der Durchlauf von vorn.") + "</p>" +
         '<p class="sudoku-modus-stand"></p>' +
       "</a>" +
       '<a class="karte link-karte sudoku-modus" href="#games/sudoku/frei">' +
@@ -251,10 +259,11 @@ function initSudoku(container) {
       return;
     }
 
-    modus = neuerModus;
+    modus = neuerModus === "abenteuer" && sudokuKernAktiv() ? "kern" : neuerModus;
     modiAuswahl.hidden = true;
     sudokuBereich.hidden = false;
-    sudokuBereich.classList.toggle("ist-abenteuer", modus === "abenteuer");
+    sudokuBereich.classList.toggle("ist-abenteuer", modus !== "frei");
+    sudokuBereich.classList.toggle("ist-kern", modus === "kern");
     sudokuBereich.classList.toggle("ist-frei", modus === "frei");
     zeigeStatus("");
     setzeBeschaeftigtAnzeige();
@@ -272,14 +281,18 @@ function initSudoku(container) {
       return;
     }
 
-    starteAbenteuer();
+    if (modus === "kern") starteKern();
+    else starteAbenteuer();
   }
 
   /** Kurzer Stand auf den Karten der Moduswahl. */
   function zeigeModusStand() {
-    const stand = SudokuRPG.alsObjekt();
-    const boss = stand && SudokuRPG.bossInfo(stand.bossNummer);
-    modiAuswahl.querySelector(".sudoku-modus-stand").textContent = !stand
+    const kernAn = sudokuKernAktiv();
+    const stand = kernAn ? SudokuKern.erstelle().zustand : SudokuRPG.alsObjekt();
+    const boss = stand && !kernAn && SudokuRPG.bossInfo(stand.bossNummer);
+    modiAuswahl.querySelector(".sudoku-modus-stand").textContent = kernAn
+      ? "Level " + stand.level + " · " + stand.gold + " Gold"
+      : !stand
       ? "Neues Abenteuer beginnen"
       : stand.ende
       ? "Durchlauf vorbei – Zusammenfassung ansehen" + (stand.muenzen > 0 ? " · " + stand.muenzen + " Münzen" : "")
@@ -715,7 +728,9 @@ function initSudoku(container) {
     if (!spiel || wirdErzeugt() || spiel.geloest || spiel.vorgaben[ausgewaehlt] !== 0) {
       return;                   // vorgegebene Felder sind gesperrt
     }
-    if (modus === "abenteuer") {
+    if (modus === "kern") {
+      setzeImKern(ausgewaehlt, ziffer);
+    } else if (modus === "abenteuer") {
       setzeImAbenteuer(ausgewaehlt, ziffer);
     } else {
       setzeImFreienSpiel(ausgewaehlt, ziffer);
@@ -831,7 +846,91 @@ function initSudoku(container) {
 
 
   /* ------------------------------------------------------------------------
-     ABENTEUER
+     VEREINFACHTES ABENTEUER (Kern)
+     Die Regeln haben jeden Zug sofort fertig gerechnet und gespeichert. Hier
+     wird nur gezeichnet – nichts wartet auf eine Animation.
+     ------------------------------------------------------------------------ */
+
+  function starteKern() {
+    // Bei jedem Öffnen frisch aus dem Speicher (z. B. nach einem Import)
+    kern = SudokuKern.erstelle();
+    beschaeftigt.kern = false;
+    zeigeBeschaeftigt();
+    if (!kernAnzeige) kernAnzeige = SudokuKernAnzeige(kampfPlatz, { ort: kopfOrt, stand: kopfStand });
+    kernAnzeige.schliesse(rahmen);
+    kernAnzeige.zeige(kern);
+    if (kern.brauchtRaetsel()) {
+      neuesKernRaetsel();
+      return;
+    }
+    spiel = kern.zustand.raetsel;
+    zeigeKernGrad();
+    if (spiel) waehle(ersteLeereZelle(), false);
+    else leeresGitter();
+    if (kern.zustand.status !== "kampf") kernErgebnis();
+  }
+
+  /** Kampf vorbei, aber das Sudoku dazu fehlt (beschädigter Stand): leer zeigen. */
+  function leeresGitter() {
+    felder.forEach(function (feld) { feld.firstChild.textContent = ""; });
+  }
+
+  function zeigeKernGrad() {
+    abenteuerGrad.textContent = spiel ? "Schwierigkeit: " + SudokuEngine.gradMitId(spiel.grad).name : "";
+  }
+
+  /** Neues Sudoku auslosen und erzeugen (dauert nur Millisekunden). */
+  function neuesKernRaetsel() {
+    const dieses = kern;
+    const grad = kern.loseGrad();
+    const hatteFokus = rahmen.contains(document.activeElement) || document.activeElement === document.body;
+    beschaeftigt.kern = true;
+    SudokuEngine.erzeugeRaetsel(grad.vorgaben).then(function (r) {
+      if (kern !== dieses) return;                 // inzwischen neu geöffnet – dort läuft schon ein eigenes
+      beschaeftigt.kern = false;
+      kern.starteRaetsel(grad.id, r.raetsel, r.loesung);
+      if (modus !== "kern") return;
+      spiel = kern.zustand.raetsel;
+      zeigeKernGrad();
+      waehle(ersteLeereZelle(), hatteFokus);       // mit der Tastatur geht es sofort weiter
+    });
+  }
+
+  function setzeImKern(index, ziffer) {
+    if (ziffer === 0) return;                      // Löschen gibt es im Abenteuer nicht
+    const e = kern.setzeZahl(index, ziffer);
+    if (e.art === "ignoriert") {
+      if (e.grund === "schon-versucht") zeigeKurzHinweis("Die " + ziffer + " war hier schon falsch");
+      return;
+    }
+    zeichne();
+    kernAnzeige.zeige(kern);
+    if (e.art === "falsch") {
+      zeigeFehlversuch(index, ziffer);
+      kernAnzeige.fehler(e);
+    } else {
+      kernAnzeige.treffer(e);
+      if (e.einheiten.length) SudokuEffekte.spieleEinheiten(felder, index, e.einheiten);
+    }
+    if (kern.zustand.status !== "kampf") {
+      kernErgebnis();
+    } else if (e.geloest) {
+      zeigeKurzHinweis("Sudoku gelöst! Der Kampf geht weiter.");
+      neuesKernRaetsel();
+    }
+  }
+
+  function kernErgebnis() {
+    kernAnzeige.ergebnis(rahmen, kern, function () {
+      kern.weiter();
+      kernAnzeige.zeige(kern);
+      neuesKernRaetsel();
+    });
+  }
+
+
+  /* ------------------------------------------------------------------------
+     FRÜHERES ABENTEUER
      ------------------------------------------------------------------------ */
 
   /** Öffnet das Abenteuer: Spielstand laden, Kampffenster zeigen, ggf. auslosen. */
